@@ -277,6 +277,7 @@ func (s *Service) CancelRedemption(orderID, requestID string) ([]Coupon, error) 
 		coupon.RedeemedAt = nil
 		result = append(result, *coupon)
 	}
+	delete(s.orderCoupons, orderID)
 	s.cancels[requestID] = cancelRecord{orderID: orderID, result: cloneCoupons(result)}
 	return cloneCoupons(result), nil
 }
