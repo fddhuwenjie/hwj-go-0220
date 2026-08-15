@@ -233,13 +233,13 @@ func (s *Service) Redeem(orderID, requestID string, codes []string) ([]Coupon, e
 		if coupon.Status != "available" {
 			return nil, ErrCouponUnavailable
 		}
+		coupon.Status = "redeemed"
+		coupon.OrderID = orderID
+		coupon.RedeemedAt = timePointer(now)
 		selected = append(selected, coupon)
 	}
 	result := make([]Coupon, 0, len(selected))
 	for _, coupon := range selected {
-		coupon.Status = "redeemed"
-		coupon.OrderID = orderID
-		coupon.RedeemedAt = timePointer(now)
 		result = append(result, *coupon)
 	}
 	s.orderCoupons[orderID] = append([]string(nil), canonical...)
