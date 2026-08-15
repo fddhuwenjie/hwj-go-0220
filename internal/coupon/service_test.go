@@ -201,6 +201,48 @@ func TestCancelRestoresEveryCouponAndIsIdempotent(t *testing.T) {
 	}
 }
 
+func TestCancelFreesOrderForRedeemSameOrder(t *testing.T) {
+	service, _ := newTestService(t, 3, 1)
+	first, _ := service.Claim("spring", "user-a", "claim-a")
+	if _, err := service.Redeem("order-1", "redeem-1", []string{first.Code}); err != nil {
+		t.Fatalf("initial redeem: %v", err)
+	}
+	if _, err := service.CancelRedemption("order-1", "cancel-1"); err != nil {
+		t.Fatalf("cancel: %v", err)
+	}
+	got, _ := service.Coupon(first.Code)
+	if got.Status != "available" {
+		t.Fatalf("coupon status = %q, want available", got.Status)
+	}
+	second, _ := service.Claim("spring", "user-b", "claim-b")
+	redeemed, err := service.Redeem("order-1", "redeem-2", []string{second.Code})
+	if err != nil {
+		t.Fatalf("redeem same order after cancel: %v", err)
+	}
+	if len(redeemed) != 1 || redeemed[0].Code != second.Code || redeemed[0].Status != "redeemed" || redeemed[0].OrderID != "order-1" {
+		t.Fatalf("redeemed coupon = %#v", redeemed[0])
+	}
+}
+
+func TestCancelAfterRedeemSameOrderIsIdempotent(t *testing.T) {
+	service, _ := newTestService(t, 3, 1)
+	first, _ := service.Claim("spring", "user-a", "claim-a")
+	second, _ := service.Claim("spring", "user-b", "claim-b")
+	if _, err := service.Redeem("order-1", "redeem-1", []string{first.Code}); err != nil {
+		t.Fatalf("initial redeem: %v", err)
+	}
+	if _, err := service.CancelRedemption("order-1", "cancel-1"); err != nil {
+		t.Fatalf("cancel: %v", err)
+	}
+	if _, err := service.Redeem("order-1", "redeem-2", []string{second.Code}); err != nil {
+		t.Fatalf("redeem same order after cancel: %v", err)
+	}
+	again, err := service.CancelRedemption("order-1", "cancel-1")
+	if err != nil || len(again) != 1 || again[0].Code != first.Code {
+		t.Fatalf("idempotent cancel after re-redeem = %#v, %v", again, err)
+	}
+}
+
 func TestReturnedBatchCannotMutateEligibility(t *testing.T) {
 	service, _ := newTestService(t, 2, 1, "user-a")
 	batch, _ := service.Batch("spring")
