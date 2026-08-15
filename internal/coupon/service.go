@@ -243,7 +243,7 @@ func (s *Service) Redeem(orderID, requestID string, codes []string) ([]Coupon, e
 		result = append(result, *coupon)
 	}
 	s.orderCoupons[orderID] = append([]string(nil), canonical...)
-	s.redeems[requestID] = redeemRecord{orderID: orderID, codes: append([]string(nil), canonical...), result: cloneCoupons(result)}
+	s.redeems[requestID] = redeemRecord{orderID: orderID, codes: append([]string(nil), codes...), result: cloneCoupons(result)}
 	return cloneCoupons(result), nil
 }
 
