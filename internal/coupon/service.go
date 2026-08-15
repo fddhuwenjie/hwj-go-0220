@@ -217,6 +217,8 @@ func (s *Service) Redeem(orderID, requestID string, codes []string) ([]Coupon, e
 		return nil, ErrOrderAlreadyUsed
 	}
 	now := s.clock.Now().UTC()
+	// First pass: validate every coupon without mutating any state so that a
+	// failure leaves all coupons and orders untouched (all-or-nothing).
 	selected := make([]*Coupon, 0, len(canonical))
 	for _, code := range canonical {
 		coupon, ok := s.coupons[code]
@@ -233,13 +235,14 @@ func (s *Service) Redeem(orderID, requestID string, codes []string) ([]Coupon, e
 		if coupon.Status != "available" {
 			return nil, ErrCouponUnavailable
 		}
+		selected = append(selected, coupon)
+	}
+	// Second pass: all validations passed, apply the redemption atomically.
+	result := make([]Coupon, 0, len(selected))
+	for _, coupon := range selected {
 		coupon.Status = "redeemed"
 		coupon.OrderID = orderID
 		coupon.RedeemedAt = timePointer(now)
-		selected = append(selected, coupon)
-	}
-	result := make([]Coupon, 0, len(selected))
-	for _, coupon := range selected {
 		result = append(result, *coupon)
 	}
 	s.orderCoupons[orderID] = append([]string(nil), canonical...)

@@ -3,6 +3,7 @@ package coupon
 import (
 	"errors"
 	"fmt"
+	"sort"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -153,6 +154,49 @@ func TestBatchRedemptionIsAtomic(t *testing.T) {
 	unchanged, _ := service.Coupon(first.Code)
 	if unchanged.Status != "available" || unchanged.OrderID != "" || unchanged.RedeemedAt != nil {
 		t.Fatalf("valid coupon changed after rejected batch: %#v", unchanged)
+	}
+}
+
+// TestBatchRedemptionLeavesPriorCouponsUntouchedOnFailure deterministically
+// reproduces the partial-mutation bug: when a batch redeem fails because one
+// coupon is already redeemed, every coupon whose canonical (sorted) code is
+// processed before the failing one must remain unchanged.
+func TestBatchRedemptionLeavesPriorCouponsUntouchedOnFailure(t *testing.T) {
+	service, _ := newTestService(t, 10, 1)
+	const count = 6
+	codes := make([]string, 0, count)
+	for i := 0; i < count; i++ {
+		coupon, err := service.Claim("spring", fmt.Sprintf("user-%d", i), fmt.Sprintf("claim-%d", i))
+		if err != nil {
+			t.Fatalf("Claim(%d) error = %v", i, err)
+		}
+		codes = append(codes, coupon.Code)
+	}
+	sort.Strings(codes)
+	// Redeem the coupon whose code sorts last so that every other code is
+	// visited before it during the canonical sorted iteration inside Redeem.
+	lastCode := codes[len(codes)-1]
+	if _, err := service.Redeem("order-existing", "redeem-existing", []string{lastCode}); err != nil {
+		t.Fatalf("Redeem(existing) error = %v", err)
+	}
+	if _, err := service.Redeem("order-atomic", "redeem-atomic", codes); !errors.Is(err, ErrCouponUnavailable) {
+		t.Fatalf("batch redeem error = %v, want ErrCouponUnavailable", err)
+	}
+	// The already-redeemed coupon must still be bound to its original order.
+	redeemed, _ := service.Coupon(lastCode)
+	if redeemed.Status != "redeemed" || redeemed.OrderID != "order-existing" {
+		t.Fatalf("already-redeemed coupon changed after rejected batch: %#v", redeemed)
+	}
+	// Every other coupon must remain available and unbound.
+	for _, code := range codes[:len(codes)-1] {
+		got, _ := service.Coupon(code)
+		if got.Status != "available" || got.OrderID != "" || got.RedeemedAt != nil {
+			t.Fatalf("coupon %s mutated after rejected batch: %#v", code, got)
+		}
+	}
+	// The failed request must not create an order, so cancelling it is not found.
+	if _, err := service.CancelRedemption("order-atomic", "cancel-atomic"); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("cancel rejected-order error = %v, want ErrNotFound", err)
 	}
 }
 
